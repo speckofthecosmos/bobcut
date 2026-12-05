@@ -1,0 +1,56 @@
+bf-A.mp4             | ffmpeg: pass                                                                                       | AVF: pass
+bf-B1.mp4            | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+bf-B2-mkv.mkv        | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: n/a
+bf-B2-ts.ts          | ffmpeg: FAIL: decode,av-sync-samples,audio-pts                                                     | AVF: n/a
+bf-B2.mp4            | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+bf-B2ca.mp4          | ffmpeg: pass                                                                                       | AVF: pass
+bf-B2nca.mp4         | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples                                      | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+bf-Bvt.mp4           | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+bf-Bvtca.mp4         | ffmpeg: pass                                                                                       | AVF: pass
+bf-L.mp4             | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+bf-impl.mp4          | ffmpeg: pass                                                                                       | AVF: pass
+cam-A.mp4            | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+cam-B1.mp4           | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: pass
+cam-B2-mkv.mkv       | ffmpeg: FAIL: decode,av-sync,av-sync-samples,audio-pts                                             | AVF: n/a
+cam-B2-ts.ts         | ffmpeg: FAIL: decode,av-sync,av-sync-samples,audio-pts                                             | AVF: n/a
+cam-B2.mp4           | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: pass
+cam-B2c.mp4          | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+cam-B2ca.mp4         | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+cam-B2n-mkv.mkv      | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples,audio-pts                            | AVF: n/a
+cam-B2n-ts.ts        | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples,audio-pts                            | AVF: n/a
+cam-B2n.mp4          | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples,audio-pts                            | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+cam-B2nc.mp4         | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples                                      | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+cam-B2nca.mp4        | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples                                      | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+cam-B4.mp4           | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: FAIL (avconvert failed: avconvert:  invalid co)
+cam-B4ca.mp4         | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: FAIL (avconvert failed: avconvert:  invalid co)
+cam-Bvt.mp4          | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: pass
+cam-Bvtca.mp4        | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+cam-L.mp4            | ffmpeg: FAIL: decode,timestamps,av-sync,av-sync-samples,audio-pts                                  | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+cam-impl.mp4         | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+hevc-A.mp4           | ffmpeg: pass                                                                                       | AVF: FAIL (avconvert failed: avconvert:  invalid co)
+hevc-Bvt.mp4         | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+hevc-Bvtca.mp4       | ffmpeg: pass                                                                                       | AVF: pass
+hevc-L.mp4           | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples,audio-pts                            | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+hevc-impl.mp4        | ffmpeg: pass                                                                                       | AVF: pass
+nobf-A.mp4           | ffmpeg: pass                                                                                       | AVF: pass
+nobf-B1.mp4          | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+nobf-B2-mkv.mkv      | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: n/a
+nobf-B2-ts.ts        | ffmpeg: FAIL: decode,av-sync-samples,audio-pts                                                     | AVF: n/a
+nobf-B2.mp4          | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+nobf-B2ca.mp4        | ffmpeg: pass                                                                                       | AVF: pass
+nobf-B2nca.mp4       | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples                                      | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+nobf-Bvt.mp4         | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: pass
+nobf-Bvtca.mp4       | ffmpeg: pass                                                                                       | AVF: pass
+nobf-L.mp4           | ffmpeg: FAIL: av-sync-samples,audio-pts                                                            | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+nobf-impl.mp4        | ffmpeg: pass                                                                                       | AVF: pass
+phone-A.mp4          | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+phone-B1.mp4         | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: FAIL: av-sync,av-sync-samples
+phone-B2-mkv.mkv     | ffmpeg: FAIL: decode,av-sync,av-sync-samples,audio-pts                                             | AVF: n/a
+phone-B2-ts.ts       | ffmpeg: FAIL: decode,av-sync,av-sync-samples,audio-pts                                             | AVF: n/a
+phone-B2.mp4         | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: FAIL: av-sync,av-sync-samples
+phone-B2ca.mp4       | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+phone-B2nca.mp4      | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples                                      | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+phone-Bvt.mp4        | ffmpeg: FAIL: av-sync,av-sync-samples,audio-pts                                                    | AVF: FAIL: av-sync,av-sync-samples
+phone-Bvtca.mp4      | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass
+phone-L.mp4          | ffmpeg: FAIL: decode,order,timestamps,av-sync,av-sync-samples,audio-pts                            | AVF: FAIL (avconvert failed: avconvert:  failed wit)
+phone-impl.mp4       | ffmpeg: FAIL: av-sync,av-sync-samples                                                              | AVF: pass

@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const fs = require('fs'), crypto = require('crypto'), { ipcRenderer } = require('electron');
+const q = new URLSearchParams(location.search);
+window.onerror = (m) => ipcRenderer.send('done', { error: String(m) });
+window.onunhandledrejection = (e) => ipcRenderer.send('done', { error: String(e.reason && e.reason.stack || e.reason) });
+const once = (el, ev, ms = 20000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout ' + ev)), ms);
+  el.addEventListener(ev, function h(e) { clearTimeout(t); el.removeEventListener(ev, h); res(e); }); });
+const frameCb = (v, ms = 3000) => new Promise(res => { const t = setTimeout(() => res(null), ms); v.requestVideoFrameCallback((now, md) => { clearTimeout(t); res(md); }); });
+function grab(v) {
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  const thumb = new Array(256).fill(0), cnt = new Array(256).fill(0);
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const i = (y * c.width + x) * 4, k = Math.floor(y * 16 / c.height) * 16 + Math.floor(x * 16 / c.width);
+    thumb[k] += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; cnt[k]++;
+  }
+  return { md5: crypto.createHash('md5').update(d).digest('hex'), thumb: thumb.map((s, k) => Math.round(s / cnt[k] * 10) / 10) };
+}
+async function open(path) {
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; document.body.appendChild(v);
+  v.src = 'file://' + path; await once(v, 'loadeddata'); return v;
+}
+async function seekGrab(v, t) {
+  v.currentTime = t; await once(v, 'seeked'); await frameCb(v, 500); return { t: v.currentTime, ...grab(v) };
+}
+async function probe(path, t0, times) {
+  const r = { path };
+  let v = await open(path);
+  r.duration = v.duration; r.loadCurrentTime = v.currentTime; r.size = [v.videoWidth, v.videoHeight];
+  r.atLoad = grab(v);                       // what the element shows right after load (poster frame)
+  r.seeks = [];
+  for (const t of [t0, ...times.map(x => t0 + x)]) r.seeks.push(await seekGrab(v, t));
+  v.remove();
+  v = await open(path);                     // fresh element: play from the start, first presented frame
+  if (t0) { v.currentTime = t0; await once(v, 'seeked'); }
+  const p = frameCb(v, 5000); await v.play(); const md = await p; v.pause();
+  r.playFirst = md ? { mediaTime: md.mediaTime, presentedFrames: md.presentedFrames, ...grab(v) } : null;
+  v.remove();
+  return r;
+}
+(async () => {
+  const jobs = JSON.parse(fs.readFileSync(q.get('jobs'))), out = [];
+  for (const j of jobs) {
+    try {
+      const cut = await probe(j.cut, 0.0002, j.times), src = await probe(j.src, j.tN, j.times);
+      out.push({ id: j.id, cut, src });
+    } catch (e) { out.push({ id: j.id, error: String(e) }); }
+  }
+  ipcRenderer.send('done', out);
+})();
+</script>

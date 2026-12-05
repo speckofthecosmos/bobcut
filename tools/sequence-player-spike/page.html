@@ -1,0 +1,125 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<video id="a" muted playsinline style="width:320px;height:240px"></video><video id="b" muted playsinline style="width:320px;height:240px"></video>
+<script>
+const fs = require('node:fs'); const path = require('node:path');
+const q = new URLSearchParams(location.search); const player = q.get('player'); const listName = q.get('list');
+const dir = __dirname || path.dirname(decodeURIComponent(location.pathname));
+const parts = JSON.parse(fs.readFileSync(path.join(dir, `list-${listName}.json`), 'utf8'));
+let t = 0; for (const p of parts) { p.start = t; t += p.duration; } const total = t;
+const codec = listName === 'm' ? 'avc1.64000d' : 'avc1.64000b';
+const A = document.getElementById('a'), B = document.getElementById('b');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(a.join(' '));
+const frames = []; // {now, t (output time), el}
+function watch(el, offsetFn) { const cb = (now, meta) => { frames.push({ now, t: offsetFn() + meta.mediaTime, el: el.id }); el.requestVideoFrameCallback(cb); }; el.requestVideoFrameCallback(cb); }
+
+// --- players: setup(), seek(t) resolves when a frame at ~t is shown, play(), pause(), activeTime()
+const players = {
+  async mse() {
+    const ms = new MediaSource(); A.src = URL.createObjectURL(ms);
+    await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
+    const sb = ms.addSourceBuffer(`video/mp4; codecs="${codec}, mp4a.40.2"`); sb.mode = 'segments';
+    const t0 = performance.now();
+    for (const p of parts) {
+      sb.timestampOffset = p.start;
+      sb.appendBuffer(fs.readFileSync(path.join(dir, p.url)));
+      await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+    }
+    ms.duration = Math.max(total, sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0);
+    log('mse appended', parts.length, 'parts in', Math.round(performance.now() - t0), 'ms; buffered ranges', sB(sb));
+    watch(A, () => 0); B.style.display = 'none';
+    return { seek: async (time) => { A.currentTime = time; }, play: () => A.play(), pause: () => A.pause(), el: () => A, offset: () => 0 };
+  },
+  async mse2() {
+    // one SourceBuffer per track, each part's own first timestamp mapped onto the output clock, and cut to [start, end) with the append window
+    const ms = new MediaSource(); A.src = URL.createObjectURL(ms);
+    await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
+    const vsb = ms.addSourceBuffer(`video/mp4; codecs="${codec}"`); const asb = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    const t0 = performance.now();
+    const append = async (sb, data, offset, start, end) => {
+      if (q.get('window') === '1') { sb.appendWindowEnd = Infinity; sb.appendWindowStart = Math.max(0, start - 0.001); sb.appendWindowEnd = end - 0.001; } sb.timestampOffset = offset;
+      sb.appendBuffer(data); await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+    };
+    // the whole timeline starts a little after 0, so that no part's decode timestamps (B-frames) are negative
+    const LEAD = 0.25;
+    for (const p of parts) {
+      await append(vsb, fs.readFileSync(path.join(dir, p.v)), LEAD + p.start - p.vStart, p.start, p.start + p.duration);
+      await append(asb, fs.readFileSync(path.join(dir, p.a)), LEAD + p.start - p.aStart, p.start, p.start + p.duration);
+    }
+    A.lead = LEAD;
+    const ends = [vsb, asb].map((sb) => (sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0));
+    ms.duration = Math.max(total + LEAD, ...ends);
+    log('mse2 appended', parts.length, 'parts in', Math.round(performance.now() - t0), 'ms; video', sB(vsb), 'audio', sB(asb), 'first video ranges', [0,1,2].filter((i) => i < vsb.buffered.length).map((i) => `${vsb.buffered.start(i).toFixed(4)}-${vsb.buffered.end(i).toFixed(4)}`).join(' '));
+    watch(A, () => -LEAD); B.style.display = 'none';
+    return { seek: async (time) => { A.currentTime = time + LEAD; }, play: () => A.play(), pause: () => A.pause(), el: () => A, offset: () => 0 };
+  },
+  async swap() {
+    let active = A, idle = B, activeIndex = -1;
+    const partAt = (time) => { let i = parts.findIndex((p) => time < p.start + p.duration); return i === -1 ? parts.length - 1 : i; };
+    const load = async (el, i, time) => { if (el.dataset.i !== String(i)) { el.src = 'file://' + parts[i].src; el.dataset.i = String(i); await new Promise((r) => el.addEventListener('loadeddata', r, { once: true })); } el.currentTime = time; };
+    const show = (el) => { A.style.display = el === A ? '' : 'none'; B.style.display = el === B ? '' : 'none'; };
+    const preloadNext = () => { if (activeIndex + 1 < parts.length) load(idle, activeIndex + 1, 0); };
+    let playing = false;
+    const onEnded = async () => { if (activeIndex + 1 >= parts.length) return; [active, idle] = [idle, active]; activeIndex += 1; show(active); if (playing) active.play(); preloadNext(); };
+    A.addEventListener('ended', () => { if (active === A) onEnded(); }); B.addEventListener('ended', () => { if (active === B) onEnded(); });
+    watch(A, () => parts[Number(A.dataset.i ?? 0)]?.start ?? 0); watch(B, () => parts[Number(B.dataset.i ?? 0)]?.start ?? 0);
+    return {
+      seek: async (time) => { const i = partAt(time); if (i === Number(idle.dataset.i)) { [active, idle] = [idle, active]; } activeIndex = i; show(active); await load(active, i, time - parts[i].start); preloadNext(); },
+      play: () => { playing = true; active.play(); }, pause: () => { playing = false; active.pause(); }, el: () => active, offset: () => parts[activeIndex].start,
+    };
+  },
+};
+function sB(sb) { const r = []; for (let i = 0; i < sb.buffered.length; i++) r.push(`${sb.buffered.start(i).toFixed(3)}-${sb.buffered.end(i).toFixed(3)}`); return r.length > 5 ? `${r.length} ranges` : r.join(' '); }
+
+async function filmstrip() {
+  // N evenly spaced frames of every part, by seeking hidden <video> elements and drawing each frame onto a small canvas
+  const N = 8; const lanes = Number(q.get('lanes') || 4);
+  const canvas = document.createElement('canvas'); canvas.width = 100 * N; canvas.height = 56; const ctx = canvas.getContext('2d');
+  const videos = Array.from({ length: lanes }, () => { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; return v; });
+  const t0 = performance.now(); let next = 0; const perPart = [];
+  await Promise.all(videos.map(async (v) => {
+    while (next < parts.length) {
+      const p = parts[next++]; const s0 = performance.now();
+      v.src = 'file://' + p.src; await new Promise((r) => v.addEventListener('loadeddata', r, { once: true }));
+      for (let k = 0; k < N; k++) {
+        v.currentTime = ((k + 0.5) * p.duration) / N; await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+        ctx.drawImage(v, k * 100, 0, 100, 56);
+      }
+      perPart.push(performance.now() - s0);
+    }
+  }));
+  const total = performance.now() - t0;
+  // one hover frame: seek + draw, on an already loaded video
+  const v = videos[0]; const hover = [];
+  for (let k = 0; k < 20; k++) { const h0 = performance.now(); v.currentTime = (k * 0.37) % Math.max(0.1, v.duration - 0.1); await new Promise((r) => v.addEventListener('seeked', r, { once: true })); ctx.drawImage(v, 0, 0, 100, 56); hover.push(Math.round(performance.now() - h0)); }
+  console.log('RESULT ' + JSON.stringify({ player: 'filmstrip', list: listName, parts: parts.length, framesPerPart: N, lanes, totalMs: Math.round(total), medianPerPartMs: Math.round(perPart.toSorted((a, b) => a - b)[Math.floor(perPart.length / 2)]), hoverFrameMs: { median: hover.toSorted((a, b) => a - b)[10], max: Math.max(...hover) } }));
+}
+if (player === 'filmstrip') filmstrip().catch((e) => console.log('RESULT ' + JSON.stringify({ error: String(e && e.stack || e) })));
+else (async () => {
+  const p = await players[player]();
+  await sleep(500);
+  // 1. seek latency: time until a frame near the target is presented
+  const targets = []; for (let k = 0; k < 20; k++) targets.push(((k * 0.6180339) % 1) * (total - 1));
+  const seeks = [];
+  for (const target of targets) {
+    const before = frames.length; const t0 = performance.now();
+    await p.seek(target);
+    let lat = null;
+    for (let w = 0; w < 300; w++) { const f = frames.slice(before).find((x) => Math.abs(x.t - target) < 0.1); if (f) { lat = f.now - t0; break; } await sleep(10); }
+    seeks.push(lat == null ? null : Math.round(lat));
+  }
+  // 2. play across boundaries at 1x
+  const boundaryRuns = [];
+  for (const k of [2, 5, Math.min(8, parts.length - 1)]) {
+    const b = parts[k].start; await p.seek(b - 1); await sleep(300);
+    const before = frames.length; p.play(); await sleep(2200); p.pause();
+    const seg = frames.slice(before).filter((f, i, arr) => i === 0 || f.now !== arr[i - 1].now);
+    const gaps = seg.slice(1).map((f, i) => f.now - seg[i].now);
+    const tjumps = seg.slice(1).map((f, i) => f.t - seg[i].t);
+    const around = seg.filter((f) => Math.abs(f.t - b) < 0.3);
+    boundaryRuns.push({ boundary: +b.toFixed(3), framesShown: seg.length, maxWallGapMs: Math.round(Math.max(...gaps)), wallGapsOver50ms: gaps.filter((g) => g > 50).length, mediaJumpsOver1Frame: tjumps.filter((d) => d > 0.05).length, backwards: tjumps.filter((d) => d < -0.001).length, aroundBoundary: around.map((f) => f.t.toFixed(3)).join(' ') });
+  }
+  const valid = seeks.filter((s) => s != null);
+  console.log('RESULT ' + JSON.stringify({ player, list: listName, parts: parts.length, total, seekMs: { median: valid.toSorted((a, b) => a - b)[Math.floor(valid.length / 2)], max: Math.max(...valid), failed: seeks.filter((s) => s == null).length, all: seeks }, boundaryRuns }));
+})().catch((e) => { console.log('RESULT ' + JSON.stringify({ error: String(e && e.stack || e) })); });
+</script></body></html>

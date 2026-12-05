@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const fs = require('fs'), { ipcRenderer } = require('electron');
+const q = new URLSearchParams(location.search);
+window.onerror = (m) => ipcRenderer.send('done', { error: String(m) });
+window.onunhandledrejection = (e) => ipcRenderer.send('done', { error: String(e.reason && e.reason.stack || e.reason) });
+const once = (el, ev, ms = 20000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout ' + ev)), ms);
+  el.addEventListener(ev, function h(e) { clearTimeout(t); el.removeEventListener(ev, h); res(e); }); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function probe(j) {
+  const ctx = new AudioContext({ sampleRate: j.rate });
+  await ctx.audioWorklet.addModule('worklet.js');
+  const v = document.createElement('video'); v.preload = 'auto'; v.muted = false; v.volume = 1; document.body.appendChild(v);
+  v.src = 'file://' + j.path; await once(v, 'loadeddata'); const dur = v.duration;
+  if (j.t0) { v.currentTime = j.t0; await once(v, 'seeked'); }
+  const src = ctx.createMediaElementSource(v), rec = new AudioWorkletNode(ctx, 'rec'), g = ctx.createGain(); g.gain.value = 0;
+  src.connect(rec); rec.connect(g); g.connect(ctx.destination);
+  await ctx.resume();
+  const vf = [], ts = [];
+  const cb = (now, md) => { vf.push([md.mediaTime, md.expectedDisplayTime, md.presentationTime, md.presentedFrames]); v.requestVideoFrameCallback(cb); };
+  v.requestVideoFrameCallback(cb);
+  const tim = setInterval(() => { const o = ctx.getOutputTimestamp(); ts.push([o.contextTime, o.performanceTime, ctx.baseLatency, ctx.outputLatency]); }, 20);
+  const playAt = performance.now(); let playErr = null; await v.play().catch(e => { playErr = String(e); });
+  await sleep(j.seconds * 1000);
+  v.pause(); clearInterval(tim);
+  const got = new Promise(r => { rec.port.onmessage = e => r(e.data); }); rec.port.postMessage('flush');
+  const a = await got;
+  await ctx.close(); v.remove();
+  return { id: j.id, path: j.path, t0: j.t0, rate: ctx.sampleRate, playAt, duration: dur, ended: v.ended, play_error: playErr, media_error: v.error && v.error.message, video: vf, clock: ts, audio_frames: a.frames, audio: a.data.flat() };
+}
+(async () => {
+  const jobs = JSON.parse(fs.readFileSync(q.get('jobs'))), out = [];
+  for (const j of jobs) {
+    try { out.push(await probe(j)); } catch (e) { out.push({ id: j.id, error: String(e) }); }
+  }
+  ipcRenderer.send('done', out);
+})();
+</script>

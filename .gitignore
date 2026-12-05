@@ -1,0 +1,8 @@
+node_modules/
+fixtures/
+lossless-cut/
+loopcut/
+merge-reencode/
+merge-loop-cut/
+__pycache__/
+.DS_Store

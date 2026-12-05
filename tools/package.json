@@ -1,0 +1,9 @@
+{
+  "name": "losslesscut-e2e-tools",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end test rig for LosslessCut builds: fixture generator, scenario runner and merge verifier",
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
+}

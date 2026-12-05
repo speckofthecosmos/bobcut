@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><script>
+const fs = require('fs'), crypto = require('crypto'), { ipcRenderer } = require('electron');
+const q = new URLSearchParams(location.search);
+window.onerror = (m) => require('electron').ipcRenderer.send('done', { error: String(m) });
+window.onunhandledrejection = (e) => require('electron').ipcRenderer.send('done', { error: String(e.reason) });
+function aus(path) {  // access units: pcmcut's sidecar if present, else split before each slice with first_mb_in_slice==0
+  const data = fs.readFileSync(path), side = path + '.aus.json';
+  if (fs.existsSync(side)) { const a = JSON.parse(fs.readFileSync(side)).aus.map(x => x[0]); return a.map((o, i) => data.subarray(o, i + 1 < a.length ? a[i + 1] : data.length)); }
+  const out = []; let start = 0, seenSlice = false;
+  for (let i = 0; i + 5 < data.length; i++) {
+    if (!(data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0 && data[i + 3] === 1)) continue;
+    const t = data[i + 4] & 0x1f, slice = t === 1 || t === 5;
+    if (seenSlice && (!slice || (data[i + 5] & 0x80))) { out.push(data.subarray(start, i)); start = i; seenSlice = false; }
+    if (slice) seenSlice = true;
+  }
+  out.push(data.subarray(start)); return out;
+}
+async function decode(path) {
+  const hashes = []; let err = null, fmt = null; const pending = [];
+  const dec = new VideoDecoder({ output: f => { pending.push((async () => {
+      fmt = f.format; const buf = new Uint8Array(f.allocationSize()); await f.copyTo(buf);
+      hashes.push([f.timestamp, crypto.createHash('md5').update(buf).digest('hex')]); f.close(); })()); },
+    error: e => { err = String(e); } });
+  dec.configure({ codec: 'avc1.640028', hardwareAcceleration: q.get('accel') });
+  aus(path).forEach((d, i) => dec.decode(new EncodedVideoChunk({ type: i === 0 ? 'key' : 'delta', timestamp: i, data: d })));
+  try { await dec.flush(); } catch (e) { err = err || String(e); }
+  await Promise.all(pending);
+  return { hashes: hashes.map(x => x[1]), err, fmt };
+}
+(async () => {
+  const o = await decode(q.get('orig')), c = await decode(q.get('cut'));
+  const N = +q.get('N'), H = +q.get('hidden'), want = o.hashes.slice(N), got = c.hashes.slice(H);
+  let ndiff = Math.abs(want.length - got.length), first = null;
+  want.forEach((x, i) => { if (got[i] !== x) { ndiff++; if (first === null) first = N + i; } });
+  ipcRenderer.send('done', { accel: q.get('accel'), fmt: c.fmt, orig_frames: o.hashes.length, expected: want.length, got: got.length, identical: ndiff === 0, n_diff: ndiff, first_diff: first, orig_err: o.err, cut_err: c.err });
+})();
+</script>

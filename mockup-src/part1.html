@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BobCut</title>
+<style>
+:root {
+  --gray-1:#111111; --gray-2:#191919; --gray-3:#222222; --gray-4:#2a2a2a; --gray-5:#313131; --gray-6:#3a3a3a;
+  --gray-7:#484848; --gray-8:#606060; --gray-9:#6e6e6e; --gray-10:#7b7b7b; --gray-11:#b4b4b4; --gray-12:#eeeeee;
+  --cyan-9:#00a2c7; --cyan-11:#4ccce6; --cyan-12:#b6ecf7;
+  --red-9:#e5484d; --red-11:#ff9592; --orange-9:#f76b15; --orange-11:#ffa057; --yellow:#ffd60a; --green-11:#3dd68c;
+  --page-bg:#0a0a0a;
+  /* colours read by script (canvas, inline styles), so every look can set them */
+  --playhead: var(--gray-12); --skim-c: var(--red-9);
+  /* repeated loops: one hue per loop, none of them selection yellow, skimmer red or Autojoin cyan (Radix 9s: orange, grass, indigo, pink, purple, lime) */
+  --loop-1: #f76b15; --loop-2: #46a758; --loop-3: #3e63dd; --loop-4: #d6409f; --loop-5: #8e4ec6; --loop-6: #bdee63;
+  --find-loop: var(--orange-11); --find-mis: var(--red-11);
+  --ann-yes: #3dd68c; --ann-no: #ffca16; --ann-chosen: var(--gray-11);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--page-bg); color: var(--gray-11);
+  font-family: 'Open Sans', 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45;
+}
+button { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--cyan-11); outline-offset: 2px; }
+kbd {
+  display: inline-block; padding: 0 5px; font: 11px/16px ui-monospace, Menlo, monospace; color: var(--gray-11);
+  background: var(--gray-4); border: 1px solid var(--gray-8); border-radius: 3px; box-shadow: inset 0 -1px 0 var(--gray-8);
+}
+
+/* ---------- page chrome ---------- */
+.page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 16px 10px; }
+.page-head h1 { margin: 0; font-size: 16px; font-weight: 600; color: var(--gray-12); }
+.page-head p { margin: 0; font-size: 13px; color: var(--gray-10); }
+.page { display: flex; gap: 16px; padding: 0 16px 16px; align-items: flex-start; }
+.try { flex: 0 0 256px; font-size: 13px; }
+.try h2 { margin: 2px 0 8px; font-size: 13px; font-weight: 600; color: var(--gray-12); }
+.try ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 10px; }
+.try li { counter-increment: s; position: relative; padding-left: 24px; }
+.try li::before {
+  content: counter(s); position: absolute; left: 0; top: 1px; width: 17px; height: 17px; border-radius: 50%;
+  background: var(--gray-5); color: var(--gray-12); font-size: 11px; line-height: 17px; text-align: center;
+}
+.try p { margin: 0; }
+.demo {
+  display: inline-flex; align-items: center; gap: 6px; margin: 5px 6px 2px 0; padding: 5px 10px; min-height: 30px;
+  border: 1px dashed var(--gray-8); border-radius: 6px; background: transparent; color: var(--gray-12);
+  cursor: grab; touch-action: none; font-size: 13px;
+}
+.demo:hover { border-color: var(--gray-11); background: var(--gray-3); }
+.demo:active { cursor: grabbing; }
+.demo svg { width: 14px; height: 14px; flex: none; }
+.try .foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--gray-5); color: var(--gray-10); font-size: 12px; display: grid; gap: 8px; }
+.textbtn { background: none; border: 0; padding: 0; color: var(--cyan-11); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.frame-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; border-radius: 10px; }
+@media (max-width: 1099px) {
+  .page { flex-direction: column; }
+  .try { flex: none; width: 100%; }
+  .try ol { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 20px; }
+  .frame-scroll { width: 100%; }
+}
+
+/* ---------- the app window ---------- */
+.app {
+  min-width: 840px; height: max(560px, calc(100vh - 66px)); display: flex; flex-direction: column;
+  background: var(--gray-2); color: var(--gray-12); border: 1px solid var(--gray-6); border-radius: 10px; overflow: hidden;
+  position: relative; font-size: 16px; user-select: none; -webkit-user-select: none;
+}
+@media (max-width: 1099px) { .app { height: 620px; } }
+.titlebar { flex: none; height: 28px; display: flex; align-items: center; justify-content: center; position: relative; background: var(--gray-3); border-bottom: 1px solid var(--gray-1); font-size: 12px; color: var(--gray-11); }
+.titlebar .dots { position: absolute; left: 12px; display: flex; gap: 8px; }
+.titlebar .dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--gray-7); }
+
+.btn {
+  appearance: none; font: inherit; line-height: 1.2; font-size: 12.8px; background: var(--gray-3); color: var(--gray-12);
+  border-radius: 4.8px; padding: 4px 9px; outline: 0.8px solid var(--gray-8); border: 0.8px solid var(--gray-7); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: 28px;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.2); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:focus-visible { outline: 1.6px solid var(--gray-12); }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn kbd { font-size: 10px; line-height: 14px; padding: 0 4px; }
+
+.toolbar { flex: none; background: var(--gray-4); display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--gray-6); }
+.toolbar .sep { width: 1px; height: 20px; background: var(--gray-6); margin: 0 4px; }
+.toolbar .grow { flex: 1; }
+.toolbar .count { font-size: 12.5px; color: var(--gray-11); min-width: 76px; text-align: right; margin-right: 2px; }
+.iconbtn { width: 30px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; border-radius: 4px; color: var(--gray-12); cursor: pointer; padding: 0; }
+.iconbtn:hover:not(:disabled) { background: var(--gray-6); }
+.iconbtn:disabled { opacity: .3; cursor: default; }
+.iconbtn svg { width: 16px; height: 16px; }
+
+.findings { flex: none; min-height: 34px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 5px 12px; font-size: 12.5px; color: var(--gray-11); background: var(--gray-3); border-bottom: 1px solid var(--gray-6); }
+.findings b { color: var(--gray-12); font-weight: 600; }
+.findings .sep { color: var(--gray-8); }
+.findings .ok { color: var(--green-11); }
+.findings svg.mk { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.findings .btn { height: 24px; font-size: 12px; padding: 2px 8px; }
+.findings .acts { display: flex; gap: 6px; margin-left: 4px; }
+
+/* the table */
+.stage { flex: 1; min-height: 0; position: relative; }
+.table { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--gray-8) transparent; touch-action: none; }
+.surface { position: relative; min-height: 100%; }
+.empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--gray-9); pointer-events: none; text-align: center; padding: 20px; }
+.empty .big { font-size: 28px; font-weight: 600; letter-spacing: .02em; color: var(--gray-8); text-transform: uppercase; }
+.empty .small { font-size: 14px; }
+
+.frag { position: absolute; height: var(--sh); z-index: 1; border-radius: 4px; overflow: hidden; background: #000; box-shadow: 0 2px 5px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); cursor: pointer; will-change: transform; }
+.frag canvas { position: absolute; left: 0; top: 0; height: var(--sh); display: block; }
+.frag.jl, .frag.cl { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.frag.jr, .frag.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.frag .lbl { position: absolute; left: 4px; top: 4px; max-width: calc(100% - 8px); font-size: 10.5px; line-height: 14px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.55); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; z-index: 3; }
+.frag .lbl .d { color: rgba(255,255,255,.7); margin-left: 4px; }
+.frag .mis { position: absolute; right: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; border-radius: 8px; font-size: 10px; background: rgba(17,17,17,.85); color: var(--red-11); border: 1px solid var(--red-9); pointer-events: auto; cursor: help; z-index: 3; white-space: nowrap; }
+.frag .mis svg { width: 10px; height: 10px; }
+/* a repeated loop: a bar along the top of the strip over the passes Remove loops would drop, one segment per
+   pass (the gaps count them), and a hairline over the first pass, the original. The picture stays as it is. */
+.frag .lb { position: absolute; top: 0; height: var(--lbh, 4px); background: var(--lc); pointer-events: none; z-index: 2; }
+.frag .lb.orig { height: 1px; }
+.frag .mis { height: var(--bdg, 16px); border-radius: calc(var(--bdg, 16px) / 2); font-size: calc(var(--bdg, 16px) * .62); padding: 0 calc(var(--bdg, 16px) * .34); gap: calc(var(--bdg, 16px) * .22); }
+.frag .mis svg.shape { width: calc(var(--bdg, 16px) * .98); height: calc(var(--bdg, 16px) * .66); }
+.frag .lbl { top: calc(var(--lbh, 4px) + 3px); }  /* every name sits below where a loop bar would be, so names line up */
+.frag:focus-visible { outline: 2px solid var(--cyan-11); outline-offset: 3px; }
+.selrect { position: absolute; border: 3px solid var(--yellow); border-radius: 7px; pointer-events: none; z-index: 5; }
+.selrect.cl { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.selrect.cr { border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.playhead { position: absolute; width: 2px; margin-left: -1px; height: calc(var(--sh) + 12px); background: var(--gray-12); box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; z-index: 6; display: none; }
+.playhead::before { content: ''; position: absolute; left: -4px; top: -1px; border: 5px solid transparent; border-top-color: var(--gray-12); }
+.skim { position: absolute; width: 1px; height: var(--sh); background: var(--red-9); pointer-events: none; z-index: 7; display: none; }
+.loupe { position: absolute; z-index: 20; pointer-events: none; display: none; background: #000; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
+.loupe canvas { display: block; width: 224px; height: 126px; }
+.loupe .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 7px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ph { position: absolute; height: var(--sh); border: 1.5px dashed var(--cyan-11); border-radius: 4px; background: rgba(76,204,230,.08); pointer-events: none; will-change: transform; }
+.box { position: absolute; border: 1px solid var(--cyan-11); background: rgba(76,204,230,.12); pointer-events: none; display: none; z-index: 8; }
+
+/* output bar */
+.outbar { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; background: var(--gray-4); border-top: 1px solid var(--gray-6); font-size: 12.5px; color: var(--gray-11); position: relative; }
+.outbar .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.outbar b { color: var(--gray-12); font-weight: 600; }
+.outbar .dot { color: var(--gray-8); margin: 0 6px; }
+.outbar .why { background: none; border: 0; padding: 0; color: var(--gray-12); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; font-size: inherit; }
+.export {
+  position: relative; overflow: hidden; border: 0; background: var(--cyan-9); color: white; border-radius: 4.8px; padding: 0 12px; height: 30px; font-size: 15px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; z-index: 1; flex: none;
+}
+.export:disabled { opacity: .4; cursor: default; }
+.export:focus-visible { outline: 1.6px solid white; }
+.export svg { width: 15px; height: 15px; }
+.export .prog { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,255,255,.25); z-index: -1; }
+.pop { position: absolute; bottom: 48px; left: 12px; max-width: min(520px, calc(100% - 24px)); background: var(--gray-3); border: 1px solid var(--gray-7); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: var(--gray-11); box-shadow: 0 8px 24px rgba(0,0,0,.6); display: none; z-index: 30; }
+.pop h4 { margin: 0 0 4px; font-size: 12px; color: var(--gray-12); font-weight: 600; }
+.pop ul { margin: 0; padding-left: 16px; }
+.pop li { margin: 2px 0; }
+
+.toast {
+  position: absolute; left: 14px; bottom: 14px; max-width: calc(100% - 28px); display: flex; align-items: center; gap: 12px; z-index: 25;
+  background: rgba(34, 34, 34, .96); border: 1px solid var(--gray-7); border-radius: 6px; padding: 7px 8px 7px 12px; font-size: 13px; color: var(--gray-12);
+  box-shadow: 0 4px 16px rgba(0,0,0,.5); opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s; pointer-events: none;
+}
+.toast.on { opacity: 1; transform: none; pointer-events: auto; }
+.toast .btn { font-size: 12px; height: 24px; }
+
+/* quick look preview */
+.ql { position: absolute; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 16px; }
+.ql.on { display: flex; }
+.qlp { width: min(720px, 100%); background: var(--gray-3); border: 1px solid var(--gray-7); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.7); overflow: hidden; }
+.qlh { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; font-size: 12.5px; color: var(--gray-11); }
+.qlh .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--gray-12); }
+.qlp canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.qlf { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.play { width: 34px; height: 34px; border-radius: 50%; background: var(--cyan-9); color: white; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none; }
+.play svg { width: 13px; height: 13px; }
+.play:focus-visible { outline: 2px solid var(--gray-12); outline-offset: 2px; }
+.scrub { flex: 1; height: 22px; position: relative; cursor: pointer; touch-action: none; }
+.scrub .tr { position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--gray-6); }
+.scrub .fill { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--gray-12); }
+.scrub .tick { position: absolute; top: 6px; width: 1px; height: 10px; background: var(--gray-8); }
+.scrub .knob { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--gray-12); box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.qlf .tm { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; color: var(--gray-12); white-space: nowrap; letter-spacing: -.03em; }
+
+/* context menu */
+.menu { position: fixed; z-index: 50; min-width: 230px; background: var(--gray-3); border: 1px solid var(--gray-7); border-radius: 6px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.6); display: none; font-size: 13px; color: var(--gray-12); }
+.menu button { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 6px 8px; border-radius: 4px; cursor: pointer; text-align: left; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--cyan-9); color: white; outline: none; }
+.menu button:disabled { color: var(--gray-9); cursor: default; }
+.menu button .sub { display: block; font-size: 11px; color: var(--gray-10); }
+.menu button:hover:not(:disabled) .sub, .menu button:focus-visible .sub { color: var(--cyan-12); }
+.menu button .k { margin-left: auto; font-size: 11px; color: var(--gray-10); font-family: ui-monospace, Menlo, monospace; }
+.menu button:hover:not(:disabled) .k, .menu button:focus-visible .k { color: white; }
+.menu hr { border: 0; border-top: 1px solid var(--gray-6); margin: 4px 2px; }
+
+.ghost { position: fixed; z-index: 60; pointer-events: none; display: none; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; background: var(--gray-5); border: 1px solid var(--gray-8); border-radius: 6px; color: var(--gray-12); font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.55); white-space: nowrap; }
+.ghost canvas { width: 64px; height: 36px; border-radius: 3px; display: block; }
+.ghost .gs { color: var(--cyan-11); font-size: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.sim { position: relative; font-size: 13px; }
+.sim summary { cursor: pointer; color: var(--cyan-11); list-style: none; }
+.sim summary::-webkit-details-marker { display: none; }
+.sim summary::after { content: ' \25BE'; font-size: 10px; }
+.simbox { position: absolute; z-index: 70; top: 24px; left: 0; width: min(460px, calc(100vw - 32px)); background: var(--gray-3); border: 1px solid var(--gray-7); border-radius: 8px; padding: 10px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.6); color: var(--gray-11); }
+.simbox p { margin: 0 0 6px; }
+.simbox p:last-child { margin: 0; }
+.simbox b { color: var(--gray-12); font-weight: 600; }
+.simbox a { color: var(--cyan-11); }
+.hiw-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--gray-11); cursor: pointer; position: relative; }
+.hiw-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.hiw-toggle .sw { width: 28px; height: 16px; border-radius: 8px; background: var(--gray-6); position: relative; transition: background .15s; }
+.hiw-toggle .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--gray-11); transition: transform .15s; }
+.hiw-toggle input:checked + .sw { background: var(--cyan-9); }
+.hiw-toggle input:checked + .sw::after { transform: translateX(12px); background: white; }
+.hiw-toggle input:focus-visible + .sw { outline: 2px solid var(--cyan-11); outline-offset: 2px; }
+#hiwPanel h2 { margin: 2px 0 6px; font-size: 13px; font-weight: 600; color: var(--gray-12); }
+#hiwPanel h3 { margin: 12px 0 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--gray-10); font-weight: 600; }
+#hiwPanel .hint { margin: 0; color: var(--gray-10); font-size: 12px; }
+#hiwPanel pre { margin: 0; max-height: 300px; overflow: auto; font: 11px/1.5 ui-monospace, Menlo, monospace; color: var(--gray-12); background: var(--gray-2); border: 1px solid var(--gray-5); border-radius: 6px; padding: 8px; white-space: pre; scrollbar-width: thin; }
+#hiwLog { max-height: 200px; }
+.ann { position: absolute; z-index: 9; font: 10px/14px ui-monospace, Menlo, monospace; white-space: nowrap; pointer-events: none; }
+.ann.kind { color: var(--cyan-11); }
+.ann.join { transform: translate(-50%, -50%); width: 11px; height: 11px; border-radius: 50%; border: 2px solid #111; pointer-events: auto; cursor: help; }
+.legend { display: grid; gap: 3px; margin: 6px 0 0; font-size: 12px; color: var(--gray-11); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #111; vertical-align: -1px; margin-right: 6px; }
+.legend .ln { display: inline-block; width: 2px; height: 12px; vertical-align: -2px; margin: 0 10px 0 4px; }
+.ann.join.yes { background: #3dd68c; }
+.ann.join.no { background: #ffca16; }
+.ann.join.chosen { background: var(--gray-11); }
+.try { max-height: calc(100vh - 66px); overflow-y: auto; scrollbar-width: thin; }
+.credit { padding: 0 16px 16px; font-size: 12px; color: var(--gray-9); }
+@media (max-width: 1099px) { .try { max-height: none; } }
+
+/* ribbon layout: one line, scroll sideways */
+.table.ribbon { overflow-x: auto; overflow-y: hidden; }
+.table.ribbon .surface { min-width: 100%; }
+
+/* view controls */
+.findings { justify-content: space-between; }
+.ftext { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.viewctl { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.viewctl .iconbtn { width: 26px; height: 24px; }
+.viewctl .iconbtn svg { width: 13px; height: 13px; }
+.viewctl input[type=range] { width: 110px; accent-color: var(--cyan-9); margin: 0 2px; }
+.viewctl .btn[aria-pressed="true"] { background: var(--gray-6); }
+.seg { display: inline-flex; border: 0.8px solid var(--gray-7); border-radius: 4.8px; overflow: hidden; margin-right: 8px; }
+.seg button { border: 0; background: var(--gray-3); color: var(--gray-11); width: 30px; height: 24px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.seg button + button { border-left: 0.8px solid var(--gray-7); }
+.seg button[aria-checked="true"] { background: var(--gray-6); color: var(--gray-12); }
+.seg button svg { width: 15px; height: 15px; }
+.seg button:focus-visible { outline: 1.6px solid var(--gray-12); outline-offset: -2px; }
+
+/* joins: three treatments, chosen with data-joins on .app */
+.mark { position: absolute; pointer-events: none; z-index: 2; }
+.rail { height: 2px; border-radius: 1px; }
+.rail.hand { background: var(--gray-10); }
+.rail.auto { background: var(--cyan-9); }
+.gout { border: 1.5px solid; border-radius: 7px; z-index: 0; }
+.gout.hand { border-color: var(--gray-9); }
+.gout.auto { border-color: var(--cyan-9); }
+.seam { width: 0; height: var(--sh); }
+.seam::before, .seam::after { content: ''; position: absolute; left: -4px; width: 8px; height: 2px; border-radius: 1px; }
+.seam::before { top: -6px; }
+.seam::after { bottom: -6px; }
+.seam.hand::before, .seam.hand::after { background: var(--gray-10); }
+.seam.auto::before, .seam.auto::after { background: var(--cyan-9); }
+.guess { height: var(--sh); }
+.app[data-joins="rail"] .guess::before { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; border-top: 2px dashed var(--cyan-9); }
+.app[data-joins="outline"] .guess::before { content: ''; position: absolute; left: 4px; right: 4px; top: 50%; border-top: 1.5px dashed var(--cyan-9); }
+.app[data-joins="marks"] .guess::before { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; border-top: 2px dotted var(--cyan-9); }
+
+/* continuity: three treatments, chosen with data-cont on .app */
+.app { --cont: var(--gray-8); }
+.cont-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+.cont-svg svg { display: block; }
+.cont-svg .lt { position: absolute; font: 11px/16px ui-monospace, Menlo, monospace; color: var(--gray-10); white-space: nowrap; }
+.cont-svg .chev { position: absolute; }
+.app[data-cont="edges"] .frag.le { clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%); border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.app[data-cont="edges"] .frag.ls { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* design options */
+.design-btn { background: none; border: 0; padding: 0; color: var(--gray-9); cursor: pointer; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; margin-left: 10px; }
+.design-btn:hover { color: var(--gray-11); }
+.design { position: fixed; right: 16px; bottom: 16px; z-index: 80; width: 300px; background: var(--gray-3); border: 1px solid var(--gray-7); border-radius: 8px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.6); font-size: 13px; color: var(--gray-11); }
+.design h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--gray-12); display: flex; justify-content: space-between; align-items: center; }
+.design fieldset { border: 0; margin: 0 0 10px; padding: 0; }
+.design legend { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--gray-10); font-weight: 600; margin-bottom: 4px; }
+.design label { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; cursor: pointer; }
+.design label small { color: var(--gray-9); }
+.design input { accent-color: var(--cyan-9); }
+.design .note { margin: 0; font-size: 12px; color: var(--gray-9); }
+@media (prefers-reduced-motion: reduce) {
+  .toast { transition: none; transform: none; }
+  .hiw-toggle .sw, .hiw-toggle .sw::after { transition: none; }
+}
+
+/* =========================================================================
+   LOOKS (Design options > Look, remembered as lcm-look, set as data-look on
+   <html>). "LosslessCut" is everything above, unchanged: nothing below
+   applies to it except .look-only, which hides elements only Aura shows.
+   "Aura" is a design system of true black and four accents with fixed roles:
+   true black, nothing pure white, Lato, no cards or filled boxes (hairlines
+   instead), and four accents at full saturation, pinned to the Display P3
+   gamut edge where the screen has it. Each accent has one job:
+     yellow  = time and position: playhead, skimmer, every timecode and
+               duration, the Preview scrub position. Flat, never a glow.
+     cyan    = interface: buttons, controls, focus, selection, the drop gap,
+               links.
+     magenta = emphasis: what the app found (doesn't match, the counts and
+               icons in the summary line).
+     violet  = structure: joins, line continuity, dividers, hairlines.
+   Repeated loops are not a role colour: each loop gets its own hue from a
+   set that avoids all four (see --loop-1..6).
+   The aura gradient (magenta > violet > cyan > yellow) is used where it has
+   a job: "Cut" in the title, the hairline under the window's title bar, an
+   Autojoin run, the export progress, the BobCut mark. Plus a sparse
+   starfield on the page and the empty table (never behind a picture), and a
+   radar for the empty table.
+   ========================================================================= */
+/*@LATO@*/
+.look-only { display: none; }
+html[data-look="aura"] .aura-only { display: revert; }
+html[data-look="aura"] :is(.lc-only, .not-aura) { display: none; }
+html[data-look="aura"] {
+  --sp-bg: #000; --sp-text: #d7d7dd; --sp-head: #e8e8ee; --sp-muted: #9d97bf; --sp-sunken: #07020f;
+  --sp-cyan: #00e5ff; --sp-magenta: #ff00f6; --sp-yellow: #ffda00; --sp-violet: #7b00ff;
+  --sp-hair: rgba(123,0,255,.6);              /* violet hairline */
+  --sp-cyan-edge: rgba(0,229,255,.42);        /* a control's edge at rest */
+  --sp-cyan-tint: rgba(0,229,255,.13);        /* pressed / hovered / chosen */
+  --sp-cyan-wash: rgba(0,229,255,.07);
+  --sp-font: Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sp-aura: linear-gradient(100deg, var(--sp-magenta) 0%, var(--sp-violet) 35%, var(--sp-cyan) 70%, var(--sp-yellow) 100%);
+  --sp-aura-h: linear-gradient(90deg, var(--sp-magenta), var(--sp-violet), var(--sp-cyan), var(--sp-yellow));
+  /* the neutral scale of the LosslessCut look, re-pointed: no grey surfaces */
+  --gray-1: #000; --gray-2: #000; --gray-3: var(--sp-sunken); --gray-4: #000; --gray-5: var(--sp-sunken);
+  --gray-6: var(--sp-hair); --gray-7: var(--sp-hair); --gray-8: var(--sp-hair);
+  --gray-9: var(--sp-muted); --gray-10: var(--sp-muted); --gray-11: var(--sp-text); --gray-12: var(--sp-head);
+  --cyan-9: var(--sp-cyan); --cyan-11: var(--sp-cyan); --cyan-12: var(--sp-cyan);
+  --page-bg: #000;
+  /* the roles */
+  --playhead: var(--sp-yellow); --skim-c: var(--sp-yellow);
+  /* one hue per repeated loop, none of them a role colour: red, orange, green, mint, azure, rose */
+  --loop-1: #ff4545; --loop-2: #ff9a1f; --loop-3: #62f03c; --loop-4: #2cf2a6; --loop-5: #4d8dff; --loop-6: #ff5fb4;
+  --find-loop: var(--sp-magenta); --find-mis: var(--sp-magenta);
+  --ann-yes: var(--sp-head); --ann-no: var(--sp-magenta); --ann-chosen: var(--sp-muted);
+  --cont: var(--sp-hair);
+  scrollbar-color: var(--sp-violet) #000;
+}
+@supports (color: color(display-p3 1 1 0)) {
+  html[data-look="aura"] {
+    --sp-cyan: color(display-p3 0 0.9 1); --sp-magenta: color(display-p3 1 0 0.96);
+    --sp-yellow: color(display-p3 1 0.86 0); --sp-violet: color(display-p3 0.48 0 1);
+    --sp-hair: color(display-p3 0.48 0 1 / .6);
+    --sp-cyan-edge: color(display-p3 0 0.9 1 / .42); --sp-cyan-tint: color(display-p3 0 0.9 1 / .13); --sp-cyan-wash: color(display-p3 0 0.9 1 / .07);
+  }
+}
+html[data-look="aura"] body { background: #000; color: var(--sp-text); font-family: var(--sp-font); }
+html[data-look="aura"] .app { --cont: var(--sp-hair); }  /* the return line: quieter than a join, the same family */
+html[data-look="aura"] kbd { font-family: var(--sp-font); font-size: 11px; background: var(--sp-sunken); border: 1px solid var(--sp-hair); box-shadow: none; color: var(--sp-text); }
+html[data-look="aura"] ::selection { background: var(--sp-magenta); color: #000; }
+
+/* the page around the app */
+html[data-look="aura"] .page-head h1 { font-weight: 700; }
+html[data-look="aura"] .page-head h1 .cut { background-image: var(--sp-aura); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 .04em .08em 0; }
+html[data-look="aura"] .page-head h1 .rest { color: var(--sp-text); font-weight: 400; }
+html[data-look="aura"] .titlebar .cut { color: var(--sp-magenta); }
+html[data-look="aura"] .page-head h1 .bob { color: var(--sp-head); }
+html[data-look="aura"] :is(.try h2, #hiwPanel h2) { display: flex; align-items: flex-end; gap: .5em; color: var(--sp-cyan); font-weight: 700; font-size: 12px; line-height: 1; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 12px; }
+html[data-look="aura"] :is(.try h2, #hiwPanel h2)::before {
+  content: ''; flex: none; width: 1.1em; height: 1.1em; background: var(--sp-magenta);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23000' stroke-width='7'%3E%3Ccircle cx='50' cy='50' r='44'/%3E%3Ccircle cx='50' cy='50' r='22'/%3E%3Cpath d='M50 2v14M50 84v14M2 50h14M84 50h14' stroke-linecap='round'/%3E%3Ccircle cx='50' cy='50' r='6' fill='%23000' stroke='none'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23000' stroke-width='7'%3E%3Ccircle cx='50' cy='50' r='44'/%3E%3Ccircle cx='50' cy='50' r='22'/%3E%3Cpath d='M50 2v14M50 84v14M2 50h14M84 50h14' stroke-linecap='round'/%3E%3Ccircle cx='50' cy='50' r='6' fill='%23000' stroke='none'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html[data-look="aura"] .try li::before { background: none; color: var(--sp-magenta); font-weight: 700; font-size: 12px; }
+html[data-look="aura"] .demo { border: 1px dashed var(--sp-cyan-edge); color: var(--sp-cyan); }
+html[data-look="aura"] .demo:hover { border-color: var(--sp-cyan); background: var(--sp-cyan-wash); }
+html[data-look="aura"] .textbtn, html[data-look="aura"] .simbox a { color: var(--sp-cyan); text-decoration-color: var(--sp-violet); }
+html[data-look="aura"] .textbtn:hover, html[data-look="aura"] .simbox a:hover { text-decoration-color: var(--sp-cyan); }
+html[data-look="aura"] :is(.simbox, .design, .pop, .menu, .qlp) { background: var(--sp-sunken); border-color: var(--sp-hair); box-shadow: 0 10px 30px rgba(0,0,0,.8); }
+html[data-look="aura"] .hiw-toggle .sw { background: #000; box-shadow: inset 0 0 0 1px var(--sp-hair); }
+html[data-look="aura"] .hiw-toggle .sw::after { background: var(--sp-muted); }
+html[data-look="aura"] .hiw-toggle input:checked + .sw { background: var(--sp-cyan); box-shadow: none; }
+html[data-look="aura"] .hiw-toggle input:checked + .sw::after { background: #000; }
+html[data-look="aura"] #hiwPanel pre { background: var(--sp-sunken); border-color: var(--sp-hair); color: var(--sp-text); }
+html[data-look="aura"] .credit { color: var(--sp-muted); }
+
+/* the app window: black, violet hairlines, the aura as the one hairline at its top */
+html[data-look="aura"] .app { background: #000; border-color: var(--sp-hair); font-family: var(--sp-font); }
+html[data-look="aura"] .titlebar { background: #000 var(--sp-aura-h) left bottom / 100% 1px no-repeat; border-bottom: 0; color: var(--sp-muted); }
+html[data-look="aura"] .titlebar .dots i { background: none; box-shadow: inset 0 0 0 1px var(--sp-hair); }
+html[data-look="aura"] :is(.toolbar, .findings, .outbar) { background: #000; }
+html[data-look="aura"] .btn { background: transparent; color: var(--sp-cyan); outline: 0; border: 1px solid var(--sp-cyan-edge); }
+html[data-look="aura"] .btn:hover:not(:disabled) { filter: none; border-color: var(--sp-cyan); background: var(--sp-cyan-wash); }
+html[data-look="aura"] .btn:disabled { opacity: 1; color: var(--sp-muted); border-color: var(--sp-hair); opacity: .6; }
+html[data-look="aura"] .btn:focus-visible { outline: 1.6px solid var(--sp-cyan); outline-offset: 2px; }
+html[data-look="aura"] .btn kbd { color: var(--sp-muted); background: none; }
+html[data-look="aura"] .iconbtn { color: var(--sp-cyan); }
+html[data-look="aura"] .iconbtn:hover:not(:disabled) { background: var(--sp-cyan-tint); }
+html[data-look="aura"] .iconbtn:disabled { color: var(--sp-muted); opacity: .45; }
+html[data-look="aura"] .toolbar .count { color: var(--sp-text); }
+html[data-look="aura"] .findings b { color: var(--sp-magenta); font-weight: 700; }
+html[data-look="aura"] :is(.findings .sep, .outbar .dot) { color: var(--sp-violet); }
+html[data-look="aura"] .findings .ok { color: var(--sp-text); }
+html[data-look="aura"] .viewctl .btn[aria-pressed="true"], html[data-look="aura"] .seg button[aria-checked="true"] { background: var(--sp-cyan-tint); color: var(--sp-cyan); }
+html[data-look="aura"] .seg { border-color: var(--sp-cyan-edge); }
+html[data-look="aura"] .seg button { background: transparent; color: var(--sp-muted); }
+html[data-look="aura"] .seg button + button { border-left-color: var(--sp-cyan-edge); }
+html[data-look="aura"] :is(.viewctl input[type=range], .design input) { accent-color: var(--sp-cyan); }
+html[data-look="aura"] .empty .big { color: var(--sp-muted); font-weight: 700; letter-spacing: .06em; }
+
+/* on the table: pictures are the content, the marks stay thin */
+html[data-look="aura"] .frag { box-shadow: 0 0 0 1px rgba(215,215,221,.07); }
+html[data-look="aura"] .frag .lbl { background: rgba(0,0,0,.62); color: var(--sp-head); }
+html[data-look="aura"] .frag .lbl .d { color: var(--sp-yellow); }
+html[data-look="aura"] .frag .mis { background: rgba(0,0,0,.85); color: var(--sp-magenta); border-color: var(--sp-magenta); }
+html[data-look="aura"] .frag:focus-visible { outline: 1px solid var(--sp-cyan); outline-offset: 8px; }
+html[data-look="aura"] .selrect { border-color: var(--sp-cyan); border-width: 2px; }
+html[data-look="aura"] .selrect.cl { border-left-width: 0; }
+html[data-look="aura"] .selrect.cr { border-right-width: 0; }
+html[data-look="aura"] .playhead { background: var(--sp-yellow); }
+html[data-look="aura"] .playhead::before { border-top-color: var(--sp-yellow); }
+html[data-look="aura"] .skim { background: var(--sp-yellow); box-shadow: 1px 0 0 rgba(0,0,0,.45), -1px 0 0 rgba(0,0,0,.45); }
+html[data-look="aura"] .loupe { box-shadow: 0 8px 24px rgba(0,0,0,.8), 0 0 0 1px var(--sp-hair); }
+html[data-look="aura"] .loupe .cap { color: var(--sp-head); font-variant-numeric: tabular-nums; }
+html[data-look="aura"] #loupeTime, html[data-look="aura"] .outbar .tc { color: var(--sp-yellow); }
+html[data-look="aura"] .ph { border: 1.5px dashed var(--sp-cyan); background: var(--sp-cyan-wash); }
+html[data-look="aura"] .box { border-color: var(--sp-cyan); background: var(--sp-cyan-wash); }
+html[data-look="aura"] .cont-svg .lt { color: var(--sp-yellow); font-family: var(--sp-font); font-variant-numeric: tabular-nums; }
+html[data-look="aura"] .ann.join, html[data-look="aura"] .legend i { border-color: #000; }
+html[data-look="aura"] .ann.join.yes { background: var(--ann-yes); }
+html[data-look="aura"] .ann.join.no { background: var(--ann-no); }
+html[data-look="aura"] .ann.join.chosen { background: var(--ann-chosen); }
+
+/* joins: by hand one violet line, by Autojoin the aura (below; edge marks: doubled violet marks), a guess dashed violet */
+html[data-look="aura"] .rail.hand { background: var(--sp-violet); }
+html[data-look="aura"] .gout.hand { border-color: var(--sp-violet); }
+html[data-look="aura"] :is(.seam.hand, .seam.auto)::before, html[data-look="aura"] :is(.seam.hand, .seam.auto)::after { background: var(--sp-violet); }
+html[data-look="aura"] .seam.auto::before, html[data-look="aura"] .seam.auto::after { height: 1px; border-radius: 0; box-shadow: 0 2px 0 var(--sp-violet); }
+html[data-look="aura"] .seam.auto::before { top: -7px; }
+html[data-look="aura"] .app .guess::before { border-top-color: var(--sp-violet); }
+
+/* output bar, popover, toast, menu, preview */
+html[data-look="aura"] .outbar b { color: var(--sp-head); }
+html[data-look="aura"] .outbar .why { color: var(--sp-cyan); text-decoration-color: var(--sp-cyan-edge); }
+html[data-look="aura"] .outbar .why b { color: inherit; }
+html[data-look="aura"] .export { background: transparent; color: var(--sp-cyan); box-shadow: inset 0 0 0 1px var(--sp-cyan); font-weight: 700; }
+html[data-look="aura"] .export:hover:not(:disabled) { background: var(--sp-cyan-wash); }
+html[data-look="aura"] .export:disabled { color: var(--sp-muted); box-shadow: inset 0 0 0 1px var(--sp-hair); }
+html[data-look="aura"] .export:focus-visible { outline: 1.6px solid var(--sp-cyan); outline-offset: 2px; }
+html[data-look="aura"] .toast { background: rgba(7,2,15,.96); border-color: var(--sp-hair); box-shadow: 0 4px 16px rgba(0,0,0,.8); }
+html[data-look="aura"] .menu button:hover:not(:disabled), html[data-look="aura"] .menu button:focus-visible { background: var(--sp-cyan-tint); color: var(--sp-cyan); }
+html[data-look="aura"] .menu button:hover:not(:disabled) :is(.sub, .k), html[data-look="aura"] .menu button:focus-visible :is(.sub, .k) { color: var(--sp-cyan); }
+html[data-look="aura"] .menu button .k { font-family: var(--sp-font); }
+html[data-look="aura"] .ghost { background: var(--sp-sunken); border-color: var(--sp-hair); box-shadow: 0 6px 18px rgba(0,0,0,.8); }
+html[data-look="aura"] .ql { background: rgba(0,0,0,.6); }
+html[data-look="aura"] .play { background: transparent; color: var(--sp-cyan); box-shadow: inset 0 0 0 1.5px var(--sp-cyan); }
+html[data-look="aura"] .scrub .tr { background: var(--sp-hair); height: 2px; top: 10px; border-radius: 0; }
+html[data-look="aura"] .scrub .fill { background: var(--sp-yellow); height: 2px; top: 10px; border-radius: 0; }
+html[data-look="aura"] .scrub .tick { background: var(--sp-violet); }
+html[data-look="aura"] .scrub .knob { background: var(--sp-yellow); box-shadow: 0 0 0 2px #000; width: 12px; height: 12px; margin-left: -6px; top: 5px; }
+html[data-look="aura"] .qlf .tm { font-family: var(--sp-font); font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--sp-yellow); }
+html[data-look="aura"] .design-btn { color: var(--sp-muted); text-decoration-color: var(--sp-violet); }
+html[data-look="aura"] .design-btn:hover { color: var(--sp-cyan); }
+
+/* the BobCut wordmark (LosslessCut stays unbranded): "Bob" in the heading white,
+   "Cut" in the aura, and a small cat with tufted ears and one cut across it,
+   filled with the aura, beside the title and in the empty radar. The mark is a
+   PLACEHOLDER for the designer to redraw. */
+html[data-look="aura"] .page-head h1 .cat { width: 1.35em; height: 1.35em; vertical-align: -.3em; margin-right: .3em; }
+
+/* ---------- the play: claws, stars, radar, rainbow ---------- */
+html[data-look="aura"] .swipe { position: absolute; z-index: 7; pointer-events: none; color: var(--sp-cyan); }
+html[data-look="aura"] {
+  /* a sparse starfield: sixteen cool-white points on a 613 x 547 tile, never behind a picture */
+  --stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='613' height='547'%3E%3Ccircle cx='200' cy='85' r='1.1' fill='%23e8e8ee' fill-opacity='0.35'/%3E%3Ccircle cx='501' cy='55' r='0.9' fill='%23e8e8ee' fill-opacity='0.35'/%3E%3Ccircle cx='27' cy='238' r='0.55' fill='%23e8e8ee' fill-opacity='0.45'/%3E%3Ccircle cx='337' cy='36' r='0.9' fill='%23e8e8ee' fill-opacity='0.35'/%3E%3Ccircle cx='386' cy='318' r='0.55' fill='%239d97bf' fill-opacity='0.85'/%3E%3Ccircle cx='34' cy='123' r='0.9' fill='%23d7d7dd' fill-opacity='0.45'/%3E%3Ccircle cx='258' cy='295' r='0.9' fill='%23e8e8ee' fill-opacity='0.55'/%3E%3Ccircle cx='66' cy='312' r='0.6' fill='%23e8e8ee' fill-opacity='0.55'/%3E%3Ccircle cx='335' cy='38' r='0.55' fill='%23e8e8ee' fill-opacity='0.85'/%3E%3Ccircle cx='304' cy='291' r='0.7' fill='%239d97bf' fill-opacity='0.7'/%3E%3Ccircle cx='223' cy='138' r='0.6' fill='%23e8e8ee' fill-opacity='0.45'/%3E%3Ccircle cx='352' cy='287' r='0.7' fill='%23d7d7dd' fill-opacity='0.7'/%3E%3Ccircle cx='372' cy='43' r='0.9' fill='%23e8e8ee' fill-opacity='0.7'/%3E%3Ccircle cx='462' cy='86' r='0.8' fill='%23e8e8ee' fill-opacity='0.7'/%3E%3Ccircle cx='586' cy='46' r='0.9' fill='%23d7d7dd' fill-opacity='0.85'/%3E%3Ccircle cx='210' cy='193' r='0.8' fill='%239d97bf' fill-opacity='0.85'/%3E%3C/svg%3E");
+}
+html[data-look="aura"] body { background: #000 var(--stars); }
+html[data-look="aura"] .bobcut { color: var(--sp-text); font-weight: 700; letter-spacing: .02em; }
+html[data-look="aura"] .empty .radar .cat { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; transform: translate(-50%, -56%); }
+html[data-look="aura"] .empty { background: #000 var(--stars); gap: 12px; }
+html[data-look="aura"] .empty .small { color: var(--sp-text); max-width: 34em; }
+html[data-look="aura"] .empty .radar { display: block; position: relative; width: 150px; height: 150px; margin-bottom: 6px; border-radius: 50%;
+  background:
+    linear-gradient(var(--sp-hair), var(--sp-hair)) center / 1px 100% no-repeat,
+    linear-gradient(var(--sp-hair), var(--sp-hair)) center / 100% 1px no-repeat,
+    repeating-radial-gradient(circle at center, transparent 0 24px, rgba(0,229,255,.32) 24px 25px);
+  box-shadow: inset 0 0 0 1px rgba(0,229,255,.45); }
+html[data-look="aura"] .empty .radar i { position: absolute; inset: 0; border-radius: 50%; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, rgba(255,218,0,0) 0deg, rgba(255,218,0,0) 290deg, rgba(255,218,0,.34) 360deg);
+  animation: aura-sweep 14s linear infinite; }
+@supports (color: color(display-p3 1 1 0)) {
+  html[data-look="aura"] .empty .radar i { background: conic-gradient(from 0deg, color(display-p3 1 0.86 0 / 0) 0deg, color(display-p3 1 0.86 0 / 0) 290deg, color(display-p3 1 0.86 0 / .34) 360deg); }
+}
+@keyframes aura-sweep { to { transform: rotate(360deg); } }
+/* an Autojoin run is the rainbow; the export progress is an aura line along the bottom of the button, not a fill */
+html[data-look="aura"] .rail.auto { height: 2px; border: 0; border-radius: 1px; background: var(--sp-aura-h); }
+html[data-look="aura"] .gout.auto { border: 0; padding: 0; background: var(--sp-aura-h) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); padding: 2px; }
+html[data-look="aura"] .export .prog { top: auto; height: 2px; background: var(--sp-aura-h); }
+@media (prefers-reduced-motion: reduce) {
+  html[data-look="aura"] .empty .radar i { animation: none; transform: rotate(60deg); }
+}
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <h1><span class="lc-only">LosslessCut: strips on a table</span><span class="look-only aura-only brand"><svg class="cat" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bcAura1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--sp-magenta)"/><stop offset=".4" style="stop-color:var(--sp-violet)"/><stop offset=".75" style="stop-color:var(--sp-cyan)"/><stop offset="1" style="stop-color:var(--sp-yellow)"/></linearGradient></defs><g class="bc-head" fill="url(#bcAura1)" stroke="url(#bcAura1)"><path stroke="none" d="M9 33 13 5 29 18h6L51 5l4 28z"/><ellipse stroke="none" cx="32" cy="38" rx="26" ry="21"/><path fill="none" stroke-width="3" stroke-linecap="round" d="M13 5 11 0M51 5l2-5"/></g><g class="bc-face" fill="#000"><circle cx="21.5" cy="38" r="3.8"/><circle cx="42.5" cy="38" r="3.8"/><path d="M29.5 44h5L32 47z"/></g><path class="bc-cut" d="M37 9 63 41" stroke="#000" stroke-width="3.2" fill="none"/></svg><span class="bob">Bob</span><span class="cut">Cut</span><span class="rest">: strips on a table</span></span></h1>
+  <p>Mockup with fake clips: the pictures are drawn, and nothing is encoded or saved.</p>
+  <details class="sim">
+    <summary>What is simulated</summary>
+    <div class="simbox">
+      <p><b>Pictures</b> are drawn animations. The real app shows frames from the files.</p>
+      <p><b>Loops, matches and picture order</b> come from facts written into the fake clips. The real app finds them by comparing frames (<a href="docs/findings.md">Engineering findings</a>, <a href="docs/methods.md">Methods</a>).</p>
+      <p><b>Preview</b> plays the drawings. The real app plays the list as one stream without re-encoding (<a href="docs/methods.md">Methods</a>).</p>
+      <p><b>Export</b> writes nothing. The real app copies untouched pieces and re-encodes only what the bottom bar lists (<a href="docs/spec.md">Spec sheet</a>).</p>
+      <p>Why it works this way: <a href="docs/design.md">Design document</a>.</p>
+    </div>
+  </details>
+  <label class="hiw-toggle"><input type="checkbox" id="hiwToggle"><span class="sw" aria-hidden="true"></span>How it works</label>
+</header>
+
+<div class="page">
+  <aside class="try" aria-label="What to try">
+   <div id="steps">
+    <h2>What to try</h2>
+    <ol>
+      <li><p>Drop the 12 clips. They land as strips sorted by name. Move the pointer along a strip to see it.</p>
+        <button class="demo" data-demo="drop" type="button" title="Click to add at the end, or drag onto the table">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M2 3h12v10H2zM3 4v1h1V4zm0 3v1h1V7zm0 3v1h1v-1zm9-6v1h1V4zm0 3v1h1V7zm0 3v1h1v-1zM5 4v8h6V4z"/></svg>Drop 12 clips</button></li>
+      <li><p>Undo, then Shift-drop the same clips. They come in picture order, joined into groups, loops cut out. Where a join is only a guess you see a gap.</p>
+        <button class="demo" data-demo="shiftdrop" type="button" title="Click to add at the end, or drag onto the table">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 1h10v8h-1V2H4zM2 4h10v10H2z"/></svg>Shift-drop 12 clips</button></li>
+      <li><p>Click a strip: the table zooms to it. Point at a moment and press <kbd>B</kbd> to cut there. Click the empty table to zoom back. Pinch or <kbd>⌘</kbd>-scroll to zoom; <kbd>L</kbd> switches rows and one ribbon.</p></li>
+      <li><p>Group: Shift-click strips (or drag a box), right-click, Group. Ungroup separates them. Drag strips to move them.</p></li>
+      <li><p>Drop a photo and drag it between two strips. It is held for 3 seconds.</p>
+        <button class="demo" data-demo="photo" type="button" title="Click to add at the end, or drag onto the table">
+          <svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 3h14v10H1zm1 1v7.2l3.6-3.7 2.6 2.6 2.1-2 2.7 2.7V4zm9 1.2a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6z"/></svg>Drop a photo</button></li>
+      <li><p>Press <kbd>Space</kbd> to watch, Space again to close. Read the bar at the bottom, then Export.</p></li>
+    </ol>
+    <div class="foot">
+      <span>Every step can be undone: <kbd id="undoKey">Ctrl+Z</kbd>. Hold Shift while dragging the clips in to Shift-drop.</span>
+      <span><button class="textbtn" id="startOver" type="button">Clear the table</button> (also undoable)</span>
+    </div>
+   </div>
+   <div id="hiwPanel" hidden>
+    <h2>How it works</h2>
+    <p class="hint">Labels on the table name each thing: clip, piece, photo, group, the playhead, and at each join whether the picture follows on. Below: the list as data, then each operation as it ran. The code is one file in eight labelled sections.</p>
+    <div class="legend">
+      <span><i style="background:var(--ann-yes)"></i>join: the picture follows on</span>
+      <span><i style="background:var(--ann-no)"></i>join: the picture jumps (a guess)</span>
+      <span><i style="background:var(--ann-chosen)"></i>join to or from a photo: placed by you</span>
+      <span><b class="ln" style="background:var(--playhead)"></b>playhead: where Preview starts and the Cut button cuts</span>
+      <span><b class="ln" style="background:var(--skim-c)"></b>skimmer: the moment under the pointer; B cuts here</span>
+      <span style="color:var(--cyan-11)">clip / piece / photo + id under each strip</span>
+    </div>
+    <h3>The list, as data</h3>
+    <pre id="hiwData"></pre>
+    <h3>Operations</h3>
+    <pre id="hiwLog"></pre>
+    <h3>Scale</h3>
+    <p class="hint">Load <button class="textbtn" id="load1" type="button">1 strip</button> or <button class="textbtn" id="load300" type="button">300 strips</button> (undoable).</p>
+   </div>
+  </aside>
+
+  <div class="frame-scroll">
+    <div class="app" id="app">
+      <div class="titlebar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="lc-only">LosslessCut</span><span class="look-only aura-only bobcut">Bob<span class="cut">Cut</span></span></div>
+      <div class="toolbar" role="toolbar" aria-label="Edit">
+        <button class="iconbtn" id="undoBtn" type="button" title="Undo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5H10a3.5 3.5 0 0 1 0 7H7"/></svg><span class="sr">Undo</span></button>
+        <button class="iconbtn" id="redoBtn" type="button" title="Redo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 3.5 3 3-3 3"/><path d="M13.2 6.5H6a3.5 3.5 0 0 0 0 7h3"/></svg><span class="sr">Redo</span></button>
+        <span class="sep"></span>
+        <button class="btn" id="bCut" type="button" title="Cut the strip where you point, or at the white playhead (B)"><svg class="not-aura" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4" cy="4" r="2.2"/><circle cx="4" cy="12" r="2.2"/><path d="M5.8 5.3 14 12.5M5.8 10.7 14 3.5"/></svg><svg class="look-only aura-only" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5.5 1.5 2.5 14.5M9.5 1.5 6.5 14.5M13.5 1.5 10.5 14.5"/></svg>Cut <kbd>B</kbd></button>
+        <span class="sep"></span>
+        <span class="count" id="selCount"></span>
+        <button class="btn" type="button" data-act="group" title="Join the selected strips as they are (G)">Group</button>
+        <button class="btn" type="button" data-act="autojoin" title="Order by matching pictures, cut out loops, join what follows on (J)">Autojoin</button>
+        <button class="btn" type="button" data-act="ungroup" title="Separate the group again (U)">Ungroup</button>
+        <button class="btn" type="button" data-act="remove" title="Take off the table (Delete)">Remove</button>
+        <span class="grow"></span>
+        <button class="btn" id="bPreview" type="button" title="Play from the marker (Space). Play the selection from its start: Shift-Space"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.2v11.6L13.5 8z"/></svg>Preview <kbd>Space</kbd></button>
+      </div>
+      <div class="findings" id="findings">
+        <div class="ftext" id="findText" aria-live="polite"></div>
+        <div class="viewctl" role="group" aria-label="View">
+          <div class="seg" role="radiogroup" aria-label="Layout (L)">
+            <button type="button" id="layRows" role="radio" aria-checked="true" title="Rows that wrap, scroll down (L)"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 3h9v3H1zm11 0h3v3h-3zM1 10h5v3H1zm7 0h7v3H8z"/></svg><span class="sr">Rows</span></button>
+            <button type="button" id="layRibbon" role="radio" aria-checked="false" title="One ribbon, scroll sideways (L)"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M0 5h4v6H0zm5 0h6v6H5zm7 0h4v6h-4z"/></svg><span class="sr">Ribbon</span></button>
+          </div>
+          <button class="iconbtn" id="zoomOut" type="button" title="Zoom out (⌘−)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h10"/></svg><span class="sr">Zoom out</span></button>
+          <input type="range" id="zoomSlider" min="0" max="1000" value="0" aria-label="Zoom" title="Zoom: pinch, or ⌘-scroll">
+          <button class="iconbtn" id="zoomIn" type="button" title="Zoom in (⌘+)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h10M8 3v10"/></svg><span class="sr">Zoom in</span></button>
+          <button class="btn" id="zoomFit" type="button" aria-pressed="true" title="Fit everything (⌘0)">Fit</button>
+        </div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="table" id="table" role="listbox" aria-multiselectable="true" aria-label="Strips, read left to right and line by line: this is the video you export">
+          <div class="surface" id="surface">
+            <div class="box" id="box"></div>
+            <div class="playhead" id="playhead"></div>
+            <div class="skim" id="skim"></div>
+          </div>
+        </div>
+        <div class="empty" id="empty"><div class="look-only aura-only radar" aria-hidden="true"><i></i><svg class="cat" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="bcAura2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--sp-magenta)"/><stop offset=".4" style="stop-color:var(--sp-violet)"/><stop offset=".75" style="stop-color:var(--sp-cyan)"/><stop offset="1" style="stop-color:var(--sp-yellow)"/></linearGradient></defs><g class="bc-head" fill="url(#bcAura2)" stroke="url(#bcAura2)"><path stroke="none" d="M9 33 13 5 29 18h6L51 5l4 28z"/><ellipse stroke="none" cx="32" cy="38" rx="26" ry="21"/><path fill="none" stroke-width="3" stroke-linecap="round" d="M13 5 11 0M51 5l2-5"/></g><g class="bc-face" fill="#000"><circle cx="21.5" cy="38" r="3.8"/><circle cx="42.5" cy="38" r="3.8"/><path d="M29.5 44h5L32 47z"/></g><path class="bc-cut" d="M37 9 63 41" stroke="#000" stroke-width="3.2" fill="none"/></svg></div><div class="big">Drop files here</div><div class="small not-aura">Use the buttons on the left of this page, or drag them onto the table.</div><div class="small look-only aura-only">Launch a few probes: the buttons on the left, or drag them onto the table. Each one is an exact copy until you cut it.</div></div>
+        <div class="loupe" id="loupe"><canvas width="448" height="252"></canvas><div class="cap"><span id="loupeName"></span><span id="loupeTime"></span></div></div>
+        <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button class="btn" id="toastUndo" type="button">Undo</button></div>
+        <div class="ql" id="ql" aria-hidden="true">
+          <div class="qlp" role="dialog" aria-label="Preview">
+            <div class="qlh"><span class="nm" id="qlName"></span><span>Space or Esc to close</span><button class="iconbtn" id="qlClose" type="button" title="Close (Esc)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg><span class="sr">Close</span></button></div>
+            <canvas id="qlCanvas" width="1280" height="720"></canvas>
+            <div class="qlf"><button class="play" id="qlPlay" type="button"></button><div class="scrub" id="qlScrub"><div class="tr"></div><div id="qlTicks"></div><div class="fill" id="qlFill"></div><div class="knob" id="qlKnob"></div></div><span class="tm" id="qlTime"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="outbar">
+        <div class="what" id="what"></div>
+        <button class="export" id="bExport" type="button" title="Export the table as one video"><span class="prog" id="prog"></span><svg viewBox="0 0 16 16" fill="currentColor"><path d="M3 1h6l4 4v3h-1.5V6H8V2.5H4.5v11H9V15H3zm9 8 3.5 3-3.5 3v-2H9v-2h3z"/></svg>Export</button>
+        <div class="pop" id="pop"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer class="credit">Design: speckofthecosmos. Free to use however you like (CC0). If you build it, a design credit is appreciated.<button class="design-btn" id="designBtn" type="button" aria-expanded="false" aria-controls="designPanel" title="Design options (D)">Design options</button></footer>
+
+<div class="design" id="designPanel" hidden role="dialog" aria-label="Design options">
+  <h2>Design options <button class="iconbtn" id="designClose" type="button" title="Close (Esc)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg><span class="sr">Close</span></button></h2>
+  <fieldset>
+    <legend>Look</legend>
+    <label><input type="radio" name="look" value="aura" checked><span>Aura <small>true black, four neon accents: rainbow, space, claws</small></span></label>
+    <label><input type="radio" name="look" value="losslesscut"><span>LosslessCut <small>the app's own look</small></span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Joins</legend>
+    <label><input type="radio" name="joins" value="rail" checked><span>Rail <small>recommended, flat</small></span></label>
+    <label><input type="radio" name="joins" value="outline"><span>Outline <small>flat</small></span></label>
+    <label><input type="radio" name="joins" value="marks"><span>Edge marks <small>a hint of edges held together</small></span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Lines continue</legend>
+    <label><input type="radio" name="cont" value="line" checked><span>Return line <small>recommended</small></span></label>
+    <label><input type="radio" name="cont" value="marks"><span>Margin marks <small>flat</small></span></label>
+    <label><input type="radio" name="cont" value="edges"><span>Cut edges <small>a hint of a cut strip</small></span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Space between strips</legend>
+    <label><input type="radio" name="space" value="close" checked><span>Close <small>a narrow break between objects</small></span></label>
+    <label><input type="radio" name="space" value="touch"><span>Touching <small>only the rounded corners part them</small></span></label>
+    <label><input type="radio" name="space" value="spaced"><span>Spaced <small>the first design</small></span></label>
+  </fieldset>
+  <p class="note"><span class="lc-only">Grey: joined by hand. Cyan: joined by Autojoin.</span><span class="look-only aura-only">Violet line: joined by hand. Rainbow: joined by Autojoin.</span> Dashed: a gap Autojoin left because the join is only a guess. Remembered in this browser. Key: D.</p>
+</div>
+
+<div class="menu" id="menu" role="menu"></div>
+<div class="ghost" id="ghost"><canvas width="128" height="72"></canvas><span class="gt"></span><span class="gs"></span></div>
+
+<script>
+'use strict';
